@@ -137,7 +137,7 @@ def main() -> None:
                         help="run length in units of 1/mu (memory time)")
         sp.add_argument("--stat-frac", type=float, default=0.5,
                         help="stationary average over this last fraction of the run")
-        sp.add_argument("--jobs", type=int, default=-1)
+        sp.add_argument("--jobs", type=int, default=8, help="parallel workers (default 8)")
 
     sp = sub.add_parser("phase", help="(mu, sigma) phase diagram")
     common(sp, "data/phase.npz")

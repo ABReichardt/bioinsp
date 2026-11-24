@@ -3,6 +3,9 @@
     python plot.py single  data/example.npz   [--out figures] [--color-by rank|q]
     python plot.py phase   data/phase.npz     [--out figures]
     python plot.py scaling data/scaling.npz   [--out figures]
+    python plot.py fss         data/fss.npz          (fig7_fss, fig10_resolution)
+    python plot.py hysteresis  data/hysteresis.npz   (fig8_hysteresis)
+    python plot.py bistability data/bistability.npz  (fig9_bistability)
 
 Every figure is saved as PNG and PDF.
 """
@@ -292,11 +295,226 @@ def fig_scaling(path: str, out: Path) -> None:
     save(fig, out, "fig6_scaling")
 
 
+# ---------------------------------------------------------------- transition tests
+def load_npz(path: str) -> tuple[dict[str, np.ndarray], Params, dict]:
+    """Load a transition.py output: (arrays, base params, config)."""
+    with np.load(path) as f:
+        data = {k: f[k] for k in f.files}
+    return data, Params.from_json(str(data.pop("base_params"))), json.loads(str(data.pop("config")))
+
+
+def _ordinal(n: int) -> list:
+    """n colours from the blue ramp, light -> dark (for an ordered variable such as N)."""
+    return [SEQ_ORDINAL(v) for v in np.linspace(0.05, 1.0, n)]
+
+
+def _sem(a: np.ndarray, axis: int = -1) -> tuple[np.ndarray, np.ndarray]:
+    return a.mean(axis), a.std(axis) / np.sqrt(a.shape[axis])
+
+
+def _xlabel(base: Params) -> str:
+    return "scaled noise  x = σκ/δ"
+
+
+def fig_fss(path: str, out: Path) -> None:
+    """Finite-size scan: order parameters, susceptibility, relaxation time, fluctuations."""
+    D, base, cfg = load_npz(path)
+    N, x = D["N"], D["x"]
+    kappa = decay_rate(base)
+    cols = _ordinal(N.size)
+    fig, axs = plt.subplots(2, 3, figsize=(11.5, 6.6))
+
+    chi = N[:, None, None] * D["S_var"]                       # (N, x, seed)
+    for i, n in enumerate(N):
+        kw = dict(color=cols[i], label=f"N = {n}", lw=1.4)
+        m, e = _sem(D["S_mean"][i])
+        axs[0, 0].errorbar(x, m, yerr=e, marker="o", ms=2.5, **kw)
+        m, e = _sem(D["E_mean"][i])
+        axs[0, 1].errorbar(x, m, yerr=e, marker="o", ms=2.5, **kw)
+        m, e = _sem(chi[i])
+        axs[0, 2].errorbar(x, m, yerr=e, marker="o", ms=2.5, **kw)
+        m, e = _sem(D["S_tau"][i] * kappa)
+        axs[1, 0].errorbar(x, m, yerr=e, marker="o", ms=2.5, **kw)
+
+    ax = axs[0, 0]
+    ax.set(ylabel="S = std(d) / std_perfect", ylim=(0, 1.05))
+    ax.set_title("(a) Hierarchy strength")
+    ax = axs[0, 1]
+    ax.set(ylabel="E = 1 − 4·(H–H fraction)", ylim=(-0.02, 1.0))
+    ax.set_title("(b) Fight avoidance")
+    ax = axs[0, 2]
+    ax.set(ylabel="χ = N · Var(S)", ylim=(0, None))
+    ax.set_title("(c) Susceptibility")
+    ax = axs[1, 0]
+    ax.set(ylabel="autocorrelation time of S  (× 1/κ)", ylim=(0, None))
+    ax.set_title("(d) Relaxation time: finite, no growth with N")
+    for ax in (*axs[0], axs[1, 0]):
+        ax.set(xscale="log", xlabel=_xlabel(base))
+
+    # (e) peak susceptibility vs N against the two transition scenarios
+    ax = axs[1, 1]
+    jmax = chi.mean(-1).argmax(1)
+    peak = np.array([chi[i, j].mean() for i, j in enumerate(jmax)])
+    peak_e = np.array([chi[i, j].std() / np.sqrt(chi.shape[-1]) for i, j in enumerate(jmax)])
+    ax.errorbar(N, peak, yerr=peak_e, marker="o", color=CATEGORICAL[0], lw=1.6, label="simulation")
+    ref = peak[0] * N / N[0]
+    ax.plot(N, ref, color=MUTED, ls="--", lw=1, label="∝ N   (first-order)")
+    ax.plot(N, peak[0] * np.sqrt(N / N[0]), color=MUTED, ls=":", lw=1, label="∝ N^½ (illustrative continuous)")
+    ax.axhline(peak.mean(), color=CATEGORICAL[0], lw=0.6, alpha=0.5)
+    ax.set(xscale="log", yscale="log", xlabel="group size N", ylabel="max over x of χ")
+    ax.set_xticks(N, [str(n) for n in N])
+    ax.minorticks_off()
+    ax.legend(loc="upper left")
+    ax.set_title("(e) Peak susceptibility vs N")
+
+    # (f) fluctuations at the peak, rescaled by sqrt(N): Gaussian collapse = ordinary CLT noise
+    ax = axs[1, 2]
+    j0 = int(np.round(np.median(jmax)))
+    bins = np.linspace(-0.5, 0.5, 41)
+    for i, n in enumerate(N):
+        s = D["S_series"][i, j0].astype(float)               # (seed, time)
+        z = np.sqrt(n) * (s - s.mean(-1, keepdims=True))
+        ax.hist(z.ravel(), bins=bins, density=True, histtype="step", color=cols[i], lw=1.4)
+    sd = np.sqrt(chi[:, j0].mean())
+    zz = np.linspace(bins[0], bins[-1], 200)
+    ax.plot(zz, np.exp(-zz ** 2 / (2 * sd ** 2)) / np.sqrt(2 * np.pi) / sd, color=INK, ls="--", lw=1,
+            label="Gaussian, var = χ")
+    ax.set(xlabel=f"√N · (S − ⟨S⟩)   at x = {x[j0]:.2g}", ylabel="density")
+    ax.legend(loc="upper right")
+    ax.set_title("(f) Fluctuations: unimodal, collapse")
+    ax.set_yticks([])
+
+    h, l = axs[0, 0].get_legend_handles_labels()
+    fig.tight_layout()
+    fig.legend(h, l, loc="center left", bbox_to_anchor=(1.0, 0.5), title="group size")
+    fig.suptitle(f"Finite-size scan  (μ = {base.mu:g}, θ = {base.theta:g}, β = {base.beta:g}; "
+                 f"{D['S_mean'].shape[-1]} seeds; {cfg['measure_sweeps'] * kappa:.0f}/κ sweeps measured "
+                 f"after {cfg['burn_sweeps'] * kappa:.0f}/κ burn-in; mean ± s.e.m.)",
+                 x=0.01, y=1.02, ha="left", fontsize=9, color=INK2)
+    save(fig, out, "fig7_fss")
+
+
+def fig_resolution(path: str, out: Path) -> None:
+    """Global vs neighbour-level resolution of the hierarchy (from the finite-size scan)."""
+    D, base, _ = load_npz(path)
+    N, x = D["N"], D["x"]
+    cols = _ordinal(N.size)
+    fig, axs = plt.subplots(1, 3, figsize=(11.5, 3.4))
+    for i, n in enumerate(N):
+        for ax, key in zip(axs[:2], ("P_rand_mean", "P_adj_mean")):
+            m, e = _sem(D[key][i])
+            ax.errorbar(x, m, yerr=e, marker="o", ms=2.5, color=cols[i], lw=1.4, label=f"N = {n}")
+    for ax, t in zip(axs[:2], ("(a) Random pair: no N dependence", "(b) Rank neighbours: lost as N grows")):
+        ax.axhline(0.5, color=MUTED, ls=":", lw=1)
+        ax.set(xscale="log", xlabel=_xlabel(base), ylim=(0.45, 1.0))
+        ax.set_title(t)
+    axs[0].set_ylabel("P(higher-d agent wins)")
+    ax = axs[2]
+    pick = np.unique(np.round(np.linspace(0, x.size - 1, 4)).astype(int))
+    for c, j in enumerate(pick):
+        m = D["P_adj_mean"][:, j].mean(-1) - 0.5
+        ax.plot(N, m, marker="o", color=CATEGORICAL[c], label=f"x = {x[j]:.2g}")
+    tail = D["P_adj_mean"][-1, pick[-1]].mean() - 0.5            # anchor the 1/N line at the largest N
+    ax.plot(N, tail * N[-1] / N, color=MUTED, ls="--", lw=1, label="∝ 1/N")
+    ax.set(xscale="log", yscale="log", xlabel="group size N", ylabel="P_adj − ½")
+    ax.set_xticks(N, [str(n) for n in N])
+    ax.minorticks_off()
+    ax.legend(loc="lower left")
+    ax.set_title("(c) Neighbour resolution → ∝ 1/N at large N")
+    fig.tight_layout()
+    fig.legend(*axs[0].get_legend_handles_labels(), loc="center left", bbox_to_anchor=(1.0, 0.5),
+               title="group size")
+    save(fig, out, "fig10_resolution")
+
+
+def fig_hysteresis(path: str, out: Path) -> None:
+    """Up/down ramps of the scaled noise: loops, their N dependence, area vs ramp speed."""
+    D, base, cfg = load_npz(path)
+    N, holds, x = D["N"], D["hold"], D["x"]
+    lx = np.log10(x)
+    area = np.trapezoid(D["S_up"] - D["S_down"], lx, axis=-1)  # (N, hold, seed)
+    iN = N.size - 1
+    fig, axs = plt.subplots(1, 3, figsize=(11.5, 3.6), gridspec_kw={"width_ratios": [1.15, 1, 1]})
+
+    ax = axs[0]
+    show = [int(np.argmin(np.abs(holds - v))) for v in (0.15, 1.5, 15.0)]
+    show = sorted(set(show))
+    shades = _ordinal(len(show) + 1)[1:]
+    for c, h in zip(shades, show):
+        up, dn = D["S_up"][iN, h].mean(0), D["S_down"][iN, h].mean(0)
+        ax.fill_between(x, dn, up, color=c, alpha=0.22, lw=0)
+        ax.plot(x, up, color=c, lw=1.5, label=f"T = {holds[h]:g}/κ per step")
+        ax.plot(x, dn, color=c, lw=1.5, ls="--")
+    ax.plot([], [], color=INK2, lw=1.2, label="ramp up (x increasing)")
+    ax.plot([], [], color=INK2, lw=1.2, ls="--", label="ramp down")
+    ax.set(xscale="log", xlabel=_xlabel(base), ylabel="S = std(d) / std_perfect", ylim=(0, 1.05))
+    ax.legend(loc="lower left")
+    ax.set_title(f"(a) Ramp loops, N = {N[iN]}")
+
+    ax = axs[1]
+    h = int(np.argmin(np.abs(holds - 0.5)))
+    for i, n in enumerate(N):
+        m, e = _sem(D["S_up"][i, h] - D["S_down"][i, h], axis=0)
+        ax.errorbar(x, m, yerr=e, color=CATEGORICAL[i], marker="o", ms=2.5, lw=1.4, label=f"N = {n}")
+    ax.axhline(0, color=MUTED, lw=0.8)
+    ax.set(xscale="log", xlabel=_xlabel(base), ylabel="S_up − S_down")
+    ax.legend(loc="upper left")
+    ax.set_title(f"(b) Loop opening at {holds[h]:g}/κ per step")
+
+    ax = axs[2]
+    for i, n in enumerate(N):
+        m, e = _sem(area[i])
+        ax.errorbar(holds, m, yerr=e, color=CATEGORICAL[i], marker="o", lw=1.4, label=f"N = {n}")
+    slow = holds >= 0.5
+    ref = area[-1, slow].mean(-1)[0] * holds[slow][0] / holds[slow]
+    ax.plot(holds[slow], ref, color=MUTED, ls="--", lw=1, label="∝ 1/T (pure lag)")
+    ax.set(xscale="log", yscale="log", xlabel="time per x step  T  (× 1/κ)",
+           ylabel="loop area  ∫(S_up − S_down) d log₁₀x")
+    ax.legend(loc="lower left")
+    ax.set_title("(c) Loop closes as the ramp slows")
+    fig.tight_layout()
+    fig.suptitle(f"Hysteresis test  (μ = {base.mu:g}, θ = {base.theta:g}, β = {base.beta:g}; "
+                 f"{D['S_up'].shape[2]} seeds; S averaged over each step; mean ± s.e.m.)",
+                 x=0.01, y=1.03, ha="left", fontsize=9, color=INK2)
+    save(fig, out, "fig8_hysteresis")
+
+
+def fig_bistability(path: str, out: Path) -> None:
+    """Same parameters, two very different starts: do they end up in the same state?"""
+    D, base, cfg = load_npz(path)
+    N, x, t = D["N"], D["x"], D["t"] * decay_rate(base)
+    fig, axs = plt.subplots(N.size, x.size, figsize=(2.6 * x.size + 0.6, 2.2 * N.size + 0.5),
+                            sharex=True, sharey=True, squeeze=False)
+    labels = {"flat": "start: all d = 0", "ordered": "start: perfect hierarchy"}
+    for i, n in enumerate(N):
+        for j, xv in enumerate(x):
+            ax = axs[i, j]
+            for m, init in enumerate(cfg["inits"]):
+                s = D["S"][i, j, m]                                # (seed, time)
+                mu_, sd = s.mean(0), s.std(0)
+                ax.fill_between(t, mu_ - sd, mu_ + sd, color=CATEGORICAL[m], alpha=0.2, lw=0)
+                ax.plot(t, mu_, color=CATEGORICAL[m], lw=1.4, label=labels[init])
+            if i == 0:
+                ax.set_title(f"x = σκ/δ = {xv:g}")
+            if j == 0:
+                ax.set_ylabel(f"N = {n}\nS = std(d)/std_perfect")
+            if i == N.size - 1:
+                ax.set_xlabel("time  (× 1/κ)")
+    axs[0, 0].set(ylim=(0, 1.05), xlim=(0, t[-1]))
+    fig.tight_layout()
+    fig.legend(*axs[0, 0].get_legend_handles_labels(), loc="lower center", ncols=2,
+               bbox_to_anchor=(0.5, 1.0))
+    fig.text(0.0, -0.01, f"mean ± std over {D['S'].shape[3]} seeds; μ = {base.mu:g}, θ = {base.theta:g}, "
+             f"β = {base.beta:g}. One stable state: both starts converge within a few memory times.",
+             color=MUTED, fontsize=7, va="top", ha="left", transform=fig.transFigure)
+    save(fig, out, "fig9_bistability")
+
+
 # ---------------------------------------------------------------- CLI
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("single", "phase", "scaling"):
+    for name in ("single", "phase", "scaling", "fss", "hysteresis", "bistability"):
         sp = sub.add_parser(name)
         sp.add_argument("path")
         sp.add_argument("--out", default="figures")
@@ -313,8 +531,15 @@ def main() -> None:
     elif a.cmd == "phase":
         fig_phase(a.path, out)
         fig_cuts(a.path, out)
-    else:
+    elif a.cmd == "scaling":
         fig_scaling(a.path, out)
+    elif a.cmd == "fss":
+        fig_fss(a.path, out)
+        fig_resolution(a.path, out)
+    elif a.cmd == "hysteresis":
+        fig_hysteresis(a.path, out)
+    else:
+        fig_bistability(a.path, out)
 
 
 if __name__ == "__main__":

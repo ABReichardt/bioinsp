@@ -9,8 +9,8 @@ from identical agents. The contest loop runs under numba; sweeps run in parallel
 pip install -r requirements.txt          # Python >= 3.11
 
 python run_example.py                    # one run -> data/example.npz + fig1–3   (~1 s)
-python sweep.py phase                    # (mu, sigma) grid -> data/phase.npz     (~30 s on 16 cores)
-python sweep.py scaling                  # N scaling -> data/scaling.npz          (~15 s)
+python sweep.py phase                    # (mu, sigma) grid -> data/phase.npz     (~1 min on 8 cores)
+python sweep.py scaling                  # N scaling -> data/scaling.npz          (~30 s)
 python plot.py phase   data/phase.npz    # fig4, fig5
 python plot.py scaling data/scaling.npz  # fig6
 python plot.py single  data/example.npz --color-by q   # re-plot fig1–3 from file
@@ -19,10 +19,19 @@ python animate.py data/example.npz --mode bump         # bump chart of ranks
 python run_example.py --regimes                        # + ordered / critical / disordered runs
 python animate.py data/regime_*.npz --mode regimes     # the three regimes side by side
 python validate.py                       # validation checks + benchmark -> data/validation.md
-python -m pytest                         # 22 tests
+
+# phase transition or crossover?  (see "Phase transition or crossover?" below)
+python transition.py fss                 # finite-size scan, N = 25…1600 -> data/fss.npz  (~9 min)
+python transition.py hysteresis          # up/down noise ramps          -> data/hysteresis.npz (~45 s)
+python transition.py bistability         # two starting states          -> data/bistability.npz (~5 s)
+python plot.py fss         data/fss.npz          # fig7, fig10
+python plot.py hysteresis  data/hysteresis.npz   # fig8
+python plot.py bistability data/bistability.npz  # fig9
+
+python -m pytest                         # 29 tests
 ```
 
-Every script has `--help`. Figures go to `figures/` as PNG and PDF. Animations are
+Every script has `--help`. Parallel scripts use 8 worker processes by default (`--jobs`). Figures go to `figures/` as PNG and PDF. Animations are
 written as mp4 if ffmpeg is installed, otherwise as gif (this machine has no ffmpeg, so the bundled ones are gifs).
 
 ## Files
@@ -34,6 +43,7 @@ written as mp4 if ffmpeg is installed, otherwise as gif (this machine has no ffm
 | `sweep.py` | parallel parameter sweeps, stationary averages, `.npz` output with params as JSON |
 | `plot.py` | all figures (reads files only) and the shared style |
 | `animate.py` | animation from a saved run |
+| `transition.py` | finite-size scan, hysteresis ramps and two-start test of the order–disorder change |
 | `run_example.py` | default run end-to-end |
 | `validate.py` | validation checks and timing |
 | `tests/` | pytest suite |
@@ -119,6 +129,10 @@ Sweeps store `order = std/std_perfect` and `std_ratio_null = std/std_null`.
 | `fig4_phase` | (μ, σ) heatmaps of stationary std(d)/std_null, H–H fraction, h′, Kendall τ, triad transitivity, and the seed-to-seed std of h′. Dashed line: σ = 2δ/κ |
 | `fig5_cuts` | cuts at fixed μ vs σ (mean ± std over 10 seeds), and the same data vs the scaled noise σκ/δ |
 | `fig6_scaling` | h′, transitivity, std/std_perfect and H–H fraction vs N for four σ values; dashed line: random-tournament h ≈ 3/(N+1) |
+| `fig7_fss` | finite-size scan, N = 25…1600 vs x = σκ/δ: order parameters S and E, susceptibility χ = N·Var(S), relaxation time, peak χ vs N, √N-rescaled fluctuation histograms |
+| `fig8_hysteresis` | up/down ramps of x: loops at three ramp speeds (N = 800), loop opening for N = 50/200/800, loop area vs time per step |
+| `fig9_bistability` | S(t) from a flat start and from a perfect hierarchy, N = 50 and 800, x = 1, 2, 3, 6 |
+| `fig10_resolution` | P(higher-d agent wins) for random pairs and for rank neighbours vs x and N |
 | `anim_scatter.gif` | agents at (current rank, d) coloured by q, plus live std(d) and H–H fraction |
 | `anim_bump.gif` | rank trajectories (bump chart), coloured by final rank |
 | `anim_regimes.gif` | three groups side by side at σκ/δ = 0.2 / 3 / 30 (ordered / near the transition / disordered). Top: agents at (rank, d/d_max). Middle: rank trajectories in a sliding window, with four agents followed in colour. Bottom: escalation rate and rank memory τ(t, t−1/μ) for all three |
@@ -128,7 +142,7 @@ max(2000, 20/μ) sweeps, i.e. at least 20 memory times.
 
 ## Main results (defaults: N=50, θ=0, β=1, δ=1, s_q=0)
 
-- **Order–disorder transition at σ ≈ 2δ/κ.** The noise must be comparable to the *whole*
+- **Order–disorder crossover at σ ≈ 2δ/κ** (a smooth crossover, not a phase transition; see the next section). The noise must be comparable to the *whole*
   dominance range ±2δ/κ to destroy the hierarchy, not to the gap between neighbouring ranks
   (4δ/(κ(N−1))). The reason is that an H–H fight is decided by the true gap, which is
   large, so misperception only causes extra fights, not upsets. Plotted against σκ/δ, the curves for
@@ -149,6 +163,42 @@ max(2000, 20/μ) sweeps, i.e. at least 20 memory times.
 - **History vs quality.** With s_q = 3, ρ(d, q) is only ≈ 0.2 at small σ: the order is locked in
   by early coin flips and H–D wins before quality can matter, because fights become rare. At large σ, fights stay
   frequent and ρ(d, q) rises (0.55 at σ = 300).
+
+## Phase transition or crossover?
+
+`transition.py` checks whether the order–disorder change around x = σκ/δ ≈ 2–3 is a true
+phase transition or a smooth crossover (μ = 0.01, θ = 0, β = 1). The model is mean-field (every agent can meet every other), so
+N → ∞ at fixed κ is the thermodynamic limit. Two macroscopic order parameters are used:
+S = std(d)/std_perfect (1 = perfect hierarchy, ≈ 0.29 at large noise) and E = 1 − 4·(H–H fraction)
+(1 = no escalation, 0 = noise-driven play).
+
+| test | a phase transition would give | measured (N = 25…1600) |
+|---|---|---|
+| order-parameter curves (fig7 a, b) | curves sharpen with N | S(x) and E(x) are the same for all N: \|S_N − S_1600\| ≤ 0.017 (N = 25), ≤ 0.002 (N ≥ 200). E = ½ at x ≈ 1.0–1.1, S = 0.65 at x ≈ 2.1–2.2 for every N |
+| susceptibility χ = N·Var(S) (fig7 c, e) | peak grows ∝ N (first order) or ∝ N^(γ/ν) (continuous) | peak ≈ 0.010 at x ≈ 3 for every N, log–log slope −0.03 |
+| fluctuations (fig7 f) | bimodal (coexistence) or non-Gaussian, non-√N | √N(S − ⟨S⟩) collapses onto one Gaussian, i.e. ordinary central-limit noise |
+| relaxation time (fig7 d) | diverges at x_c and grows with N | 1.5–3.5 memory times 1/κ, highest near x ≈ 2–3, no N trend |
+| hysteresis (fig8) | loop survives slow ramps and grows with N | loop area falls ∝ 1/T with the time per step T (0.34 → 0.12 → 0.03 → 0.008 for T = 0.5, 1.5, 5, 15 /κ) and is the same for N = 50, 200, 800, so it is pure lag |
+| two starts (fig9) | flat and ordered starts stay apart in the coexistence region | both converge to the same S within 5–8/κ at x = 1, 2, 3, 6, for N = 50 and 800 |
+
+**Conclusion: in this model, the change is a smooth crossover, not a phase transition.** The
+mean-field state is unique for every x, and finite N only adds Gaussian noise of size 1/√N.
+The location x ≈ 2–3 is a scale (noise comparable to the dominance range 2δ/κ), not a critical point.
+One reason the disordered side never becomes truly disordered: H–H fights are still won by the
+truly stronger agent (β·gap ≫ 1), so even at infinite noise the
+higher-d agent wins a random contest with probability ≈ 5/8 (fig10 a), and S levels off at ≈ 0.29 instead of 0.
+
+**What does depend on N is the resolution of the full linear order** (fig10 b, c). Rank neighbours
+are only ≈ 4δ/(κN) apart, so the probability that the higher of two neighbours wins tends to ½ as
+1/N at every noise level. This is why h′ and transitivity fall with N in fig6. It is also not
+a transition: in a large group the top and bottom stay well separated, but the exact order between
+neighbours is decided by chance.
+
+What could still change this: a strongly non-linear ingredient that creates two self-consistent states,
+for example a large hawk threshold θ, fights with real costs (`fight_loss`), random fight outcomes
+(β → 0, so the only sorting force is perception), or pairwise memory instead of global d. The first
+and third can be run directly with `transition.py --theta … / --beta …`. `fight_loss` needs one more
+flag, and pairwise memory needs the model variant (hook: `model._assessed_gap`).
 
 ## Validation results
 
