@@ -77,9 +77,9 @@ def logx(ax, xlabel=XLAB):
 # ----------------------------------------------------------------------------- base model
 def title_hero() -> None:
     """Formation of a hierarchy from identical agents: right-hand art for the title slide."""
-    if not need("data/example.npz"):
+    if not need("data/identical.npz"):
         return
-    p, r = load_run("data/example.npz")
+    p, r = load_run("data/identical.npz")
     t, D = r["t_snap"], r["d_snap"]
     m = t <= 800
     rank = np.argsort(np.argsort(-D[m][-1]))
@@ -96,9 +96,9 @@ def title_hero() -> None:
 
 def formation() -> None:
     """One run: trajectories (formation) + escalation dies out + linearity."""
-    if not need("data/example.npz"):
+    if not need("data/identical.npz"):
         return
-    p, r = load_run("data/example.npz")
+    p, r = load_run("data/identical.npz")
     t, D = r["t_snap"], r["d_snap"]
     tmax = 1500
     m = t <= tmax

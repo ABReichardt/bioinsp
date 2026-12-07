@@ -14,10 +14,12 @@ python sweep.py scaling                  # N scaling -> data/scaling.npz        
 python plot.py phase   data/phase.npz    # fig4, fig5
 python plot.py scaling data/scaling.npz  # fig6
 python plot.py single  data/example.npz --color-by q   # re-plot fig1–3 from file
-python animate.py data/example.npz --t-max 1500        # scatter animation
-python animate.py data/example.npz --mode bump         # bump chart of ranks
-python run_example.py --regimes                        # + ordered / critical / disordered runs
-python animate.py data/regime_*.npz --mode regimes     # the three regimes side by side
+# animations and slides use identical agents (s_q = 0); example.npz above has quality on (s_q = 3)
+python run_example.py --s-q 0 --out-data data/identical.npz --out /tmp/figs --regimes
+python animate.py data/identical.npz --t-max 1500 --out figures/anim_scatter     # scatter animation
+python animate.py data/identical.npz --mode bump --t-max 1500 --out figures/anim_bump
+python animate.py data/regime_*.npz --mode regimes --max-frames 160 --out figures/anim_regimes
+python animate_variant.py                # variant 1: nucleation + hysteresis GIFs (~3 min)
 python validate.py                       # validation checks + benchmark -> data/validation.md
 
 # phase transition or crossover?  (see "Phase transition or crossover?" below)
@@ -58,6 +60,7 @@ written as mp4 if ffmpeg is installed, otherwise as gif (this machine has no ffm
 | `sweep.py` | parallel parameter sweeps, stationary averages, `.npz` output with params as JSON |
 | `plot.py` | all figures (reads files only) and the shared style |
 | `animate.py` | animation from a saved run |
+| `animate_variant.py` | variant-1 animations: nucleation and hysteresis loop (`figures/anim_v1_*.gif`) |
 | `transition.py` | finite-size scan, hysteresis ramps and two-start test of the order–disorder change; variant-1 escape and nucleation runs |
 | `presentation/` | 15-min talk: `presentation.tex` (beamer), `make_figures.py` (slide-sized figures from `data/`), `notes.md` (speaker notes) |
 | `run_example.py` | default run end-to-end |
@@ -153,9 +156,11 @@ Sweeps store `order = std/std_perfect` and `std_ratio_null = std/std_null`.
 | `fig12_v1_escape` | variant 1: survival of the flat state, Arrhenius plot of its lifetime vs (θ/σ)² with the spinodal, lifetime vs N, avalanche time after nucleation |
 | `fig13_v1_hysteresis` | variant 1: σ ramps (loops, loop area vs ramp speed against the original model, where the up-ramp orders) |
 | `fig14_v1_nucleation` | variant 1: every agent's d(t) around one escape from the flat state (symlog), fraction with \|d\| ≥ θ and S |
-| `anim_scatter.gif` | agents at (current rank, d) coloured by q, plus live std(d) and H–H fraction |
-| `anim_bump.gif` | rank trajectories (bump chart), coloured by final rank |
-| `anim_regimes.gif` | three groups side by side at σκ/δ = 0.2 / 3 / 30 (ordered / near the transition / disordered). Top: agents at (rank, d/d_max). Middle: rank trajectories in a sliding window, with four agents followed in colour. Bottom: escalation rate and rank memory τ(t, t−1/μ) for all three |
+| `anim_v1_nucleation.gif` | variant 1: a flat group (N = 100, σ = 1.3 < σ_sp) sits still, one agent breaks away, the whole group orders; the y-axis starts zoomed in on ±θ and zooms out |
+| `anim_v1_hysteresis.gif` | variant 1: σ ramped up from flat over 0.5–1000 and back down; S vs σ with the loops shaded as they form (orange: the open hysteresis loop; grey: lag of the old crossover near 2δ/κ), and the group alongside |
+| `anim_scatter.gif` | identical agents at (current rank, d) coloured by final rank, plus live std(d) and H–H fraction |
+| `anim_bump.gif` | rank trajectories (bump chart) of identical agents, coloured by final rank |
+| `anim_regimes.gif` | three groups of identical agents side by side at σκ/δ = 0.2 / 3 / 30 (low noise / crossover / high noise). Top: agents at (rank, d/d_max). Middle: rank trajectories in a sliding window, with four agents followed in colour. Bottom: escalation rate and rank memory τ(t, t−1/μ) for all three |
 
 "Stationary" means the average over the last 50% of each run (`--stat-frac`). Run length is
 max(2000, 20/μ) sweeps, i.e. at least 20 memory times.

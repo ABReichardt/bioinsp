@@ -5,8 +5,9 @@ __pycache__/
 # run logs
 logs/
 
-# animations: large and regenerated in ~1 min (python animate.py ...)
+# animations: GIFs in figures/ are committed (shown on GitHub); mp4s and stray GIFs are not
 *.gif
+!figures/*.gif
 *.mp4
 *.nav
 *.snm

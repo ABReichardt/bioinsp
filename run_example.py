@@ -5,7 +5,9 @@
 
 Uses the default Params except s_q (quality on, so the rank–quality panel
 is informative). --regimes adds runs at scaled noise sigma*kappa/delta =
-0.2 (ordered), 3 (near the transition) and 30 (disordered), same seed.
+0.2 (low noise), 3 (crossover) and 30 (high noise), same seed and same s_q.
+For the identical-agent runs used by the slides and GIFs:
+    python run_example.py --s-q 0 --out-data data/identical.npz --out <dir> --regimes
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from pathlib import Path
 import plot
 from model import Params, decay_rate, run, save_run
 
-REGIMES = {"ordered": 0.2, "critical": 3.0, "disordered": 30.0}  # sigma * kappa / delta
+REGIMES = {"low_noise": 0.2, "crossover": 3.0, "high_noise": 30.0}  # sigma * kappa / delta
 
 
 def main() -> None:
@@ -30,7 +32,7 @@ def main() -> None:
     ap.add_argument("--n-sweeps", type=int, default=Params.n_sweeps)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--regimes", action="store_true",
-                    help="also save ordered/critical/disordered runs to data/regime_*.npz")
+                    help="also save low-noise/crossover/high-noise runs to data/regime_*.npz")
     a = ap.parse_args()
 
     p = Params(N=a.N, sigma=a.sigma, mu=a.mu, s_q=a.s_q, n_sweeps=a.n_sweeps, seed=a.seed)

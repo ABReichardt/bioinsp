@@ -6,7 +6,7 @@
 
 scatter/bump: one run. Left: agents at x = current rank, y = d, or rank
 trajectories over time. Right: live std(d) and escalation rate.
-regimes: several runs side by side (e.g. ordered / critical / disordered):
+regimes: several runs side by side (low noise / crossover / high noise):
 agents at (rank, d / d_max), a sliding-window bump chart, and live escalation
 rate and rank memory for all runs.
 Writes mp4 via ffmpeg if available, otherwise a gif.
@@ -65,7 +65,7 @@ def make_animation(path: str, out: str, mode: str, t_max: float | None,
 
     plot.set_style()
     fig = plt.figure(figsize=(10, 4.6))
-    gs = fig.add_gridspec(2, 2, width_ratios=[1.35, 1], hspace=0.15, wspace=0.28)
+    gs = fig.add_gridspec(2, 2, width_ratios=[1.35, 1], hspace=0.15, wspace=0.28, bottom=0.15, top=0.92)
     ax = fig.add_subplot(gs[:, 0])
     ax_s = fig.add_subplot(gs[0, 1])
     ax_h = fig.add_subplot(gs[1, 1], sharex=ax_s)
@@ -92,7 +92,7 @@ def make_animation(path: str, out: str, mode: str, t_max: float | None,
     ax_s.set_title("Hierarchy strength and escalation")
     (l_s,) = ax_s.plot([], [], color=plot.CATEGORICAL[0])
     (l_h,) = ax_h.plot([], [], color=plot.CATEGORICAL[0])
-    fig.text(0.01, 0.0, plot.param_caption(p), color=plot.MUTED, fontsize=7)
+    fig.text(0.01, 0.015, plot.param_caption(p), color=plot.MUTED, fontsize=7)
 
     def update(f: int):
         tf = ts[f]
@@ -110,7 +110,7 @@ def make_animation(path: str, out: str, mode: str, t_max: float | None,
     return save_animation(anim, fig, out, fps)
 
 
-def save_animation(anim: animation.FuncAnimation, fig: plt.Figure, out: str, fps: int) -> Path:
+def save_animation(anim: animation.FuncAnimation, fig: plt.Figure, out: str, fps: int, dpi: int = 80) -> Path:
     """Write mp4 if ffmpeg is available, else gif. ``out`` has no extension."""
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -119,15 +119,15 @@ def save_animation(anim: animation.FuncAnimation, fig: plt.Figure, out: str, fps
         anim.save(out_path, writer=animation.FFMpegWriter(fps=fps, bitrate=2400), dpi=130)
     else:
         out_path = out_path.with_suffix(".gif")
-        anim.save(out_path, writer=animation.PillowWriter(fps=fps), dpi=80)
+        anim.save(out_path, writer=animation.PillowWriter(fps=fps), dpi=dpi)
     plt.close(fig)
     print(f"wrote {out_path}")
     return out_path
 
 
 def make_regimes_animation(paths: list[str], out: str, max_frames: int, fps: int,
-                           window: float | None = None, n_track: int = 4) -> Path:
-    """Side-by-side runs that differ in one parameter (e.g. ordered / critical / disordered).
+                           window: float | None = None, n_track: int = 4, dpi: int = 60) -> Path:
+    """Side-by-side runs that differ in one parameter (e.g. low noise / crossover / high noise).
 
     Top: agents at (current rank, d / d_max), d_max = 2 delta / kappa.
     Middle: rank trajectories in a sliding window.
@@ -165,7 +165,7 @@ def make_regimes_animation(paths: list[str], out: str, max_frames: int, fps: int
         panels.append(dict(p=p, D=D, R=R, tau=tau, tracked=tracked, t_rec=r["t"], hh=hh))
 
     n = len(runs)
-    names = ["Ordered", "Near transition", "Disordered"] if n == 3 else [f"Run {i + 1}" for i in range(n)]
+    names = ["Low noise", "Crossover", "High noise"] if n == 3 else [f"Run {i + 1}" for i in range(n)]
     grays = ["#0b0b0b", "#6b6a66", "#b0afa9", "#d4d3ce"][:n]  # ordinal: low -> high noise
     others = "#c9c8c3"
 
@@ -235,7 +235,7 @@ def make_regimes_animation(paths: list[str], out: str, max_frames: int, fps: int
         return []
 
     anim = animation.FuncAnimation(fig, update, frames=frames, blit=False)
-    return save_animation(anim, fig, out, fps)
+    return save_animation(anim, fig, out, fps, dpi=dpi)
 
 
 def main() -> None:
