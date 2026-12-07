@@ -2,7 +2,7 @@
 
 Can a group of **identical** agents self-organise into a stable pecking order, and is the change
 between an ordered and a disordered group a real phase transition? An agent-based hawk–dove
-model (Python + numba), course project for an ELTE physics MSc course on bio-inspired systems.
+model (Python + numba), course project for Bioinspired Systems.
 
 Full details (every option, observable, result table and validation check):
 [README_Extended.md](README_Extended.md).
