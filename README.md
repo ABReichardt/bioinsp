@@ -28,6 +28,21 @@ python plot.py fss         data/fss.npz          # fig7, fig10
 python plot.py hysteresis  data/hysteresis.npz   # fig8
 python plot.py bistability data/bistability.npz  # fig9
 
+# variant 1: dove–dove contests change nothing (delta_dd = 0), hawk threshold theta = 5
+python transition.py nucleation  --delta-dd 0 --theta 5     # -> data/v1_nucleation.npz
+python transition.py bistability --delta-dd 0 --theta 5 --sigma 1 1.25 1.5 2.5 \
+                                 --duration 100 --every 10 --out data/v1_bistability.npz
+python transition.py escape      --delta-dd 0 --theta 5     # -> data/v1_escape.npz
+python transition.py hysteresis  --delta-dd 0 --theta 5 --x-min 0.005 --x-max 10 --n-x 61 \
+                                 --hold 0.5 1.5 5 15 50 --out data/v1_hysteresis.npz
+python plot.py nucleation     data/v1_nucleation.npz                              # fig14
+python plot.py v1-bistability data/v1_bistability.npz                             # fig11
+python plot.py escape         data/v1_escape.npz                                  # fig12
+python plot.py v1-hysteresis  data/v1_hysteresis.npz --compare data/hysteresis.npz # fig13
+
+# talk
+python presentation/make_figures.py && (cd presentation && latexmk -pdf presentation.tex && latexmk -c)
+
 python -m pytest                         # 29 tests
 ```
 
@@ -43,7 +58,8 @@ written as mp4 if ffmpeg is installed, otherwise as gif (this machine has no ffm
 | `sweep.py` | parallel parameter sweeps, stationary averages, `.npz` output with params as JSON |
 | `plot.py` | all figures (reads files only) and the shared style |
 | `animate.py` | animation from a saved run |
-| `transition.py` | finite-size scan, hysteresis ramps and two-start test of the order–disorder change |
+| `transition.py` | finite-size scan, hysteresis ramps and two-start test of the order–disorder change; variant-1 escape and nucleation runs |
+| `presentation/` | 15-min talk: `presentation.tex` (beamer), `make_figures.py` (slide-sized figures from `data/`), `notes.md` (speaker notes) |
 | `run_example.py` | default run end-to-end |
 | `validate.py` | validation checks and timing |
 | `tests/` | pytest suite |
@@ -133,6 +149,10 @@ Sweeps store `order = std/std_perfect` and `std_ratio_null = std/std_null`.
 | `fig8_hysteresis` | up/down ramps of x: loops at three ramp speeds (N = 800), loop opening for N = 50/200/800, loop area vs time per step |
 | `fig9_bistability` | S(t) from a flat start and from a perfect hierarchy, N = 50 and 800, x = 1, 2, 3, 6 |
 | `fig10_resolution` | P(higher-d agent wins) for random pairs and for rank neighbours vs x and N |
+| `fig11_v1_bistability` | variant 1: S(t) from a flat and an ordered start, every seed drawn, σ = 1, 1.25, 1.5, 2.5 (θ = 5) |
+| `fig12_v1_escape` | variant 1: survival of the flat state, Arrhenius plot of its lifetime vs (θ/σ)² with the spinodal, lifetime vs N, avalanche time after nucleation |
+| `fig13_v1_hysteresis` | variant 1: σ ramps (loops, loop area vs ramp speed against the original model, where the up-ramp orders) |
+| `fig14_v1_nucleation` | variant 1: every agent's d(t) around one escape from the flat state (symlog), fraction with \|d\| ≥ θ and S |
 | `anim_scatter.gif` | agents at (current rank, d) coloured by q, plus live std(d) and H–H fraction |
 | `anim_bump.gif` | rank trajectories (bump chart), coloured by final rank |
 | `anim_regimes.gif` | three groups side by side at σκ/δ = 0.2 / 3 / 30 (ordered / near the transition / disordered). Top: agents at (rank, d/d_max). Middle: rank trajectories in a sliding window, with four agents followed in colour. Bottom: escalation rate and rank memory τ(t, t−1/μ) for all three |
@@ -144,8 +164,9 @@ max(2000, 20/μ) sweeps, i.e. at least 20 memory times.
 
 - **Order–disorder crossover at σ ≈ 2δ/κ** (a smooth crossover, not a phase transition; see the next section). The noise must be comparable to the *whole*
   dominance range ±2δ/κ to destroy the hierarchy, not to the gap between neighbouring ranks
-  (4δ/(κ(N−1))). The reason is that an H–H fight is decided by the true gap, which is
-  large, so misperception only causes extra fights, not upsets. Plotted against σκ/δ, the curves for
+  (4δ/(κ(N−1))). The reason is that S is set by typical (random) pairs, which are about one range
+  apart. Misperception does cause upsets (both misread the gap), but H–H fights are still decided by
+  the true gap, so even at infinite noise the stronger wins ≈ 5/8 of contests and S stays at ≈ 0.29. Plotted against σκ/δ, the curves for
   std/std_perfect, the H–H fraction and h′ at different μ **collapse onto one curve** (fig5,
   bottom row), with the midpoint at σκ/δ ≈ 2–3.
   *Why it collapses:* measured in units of d_max = 2δ/κ, the dynamics depends only on
@@ -199,6 +220,36 @@ for example a large hawk threshold θ, fights with real costs (`fight_loss`), ra
 (β → 0, so the only sorting force is perception), or pairwise memory instead of global d. The first
 and third can be run directly with `transition.py --theta … / --beta …`. `fight_loss` needs one more
 flag, and pairwise memory needs the model variant (hook: `model._assessed_gap`).
+
+## Variant 1: no gain for dove–dove contests
+
+`delta_dd = 0` (two doves walk away, nobody's d changes) together with a hawk threshold θ = 5.
+Without coin flips, the only way out of the flat state (all d = 0, everyone plays dove) is a hawk
+move caused by perception noise. So the flat, egalitarian state can be **metastable**, which the
+original model cannot be.
+
+**Theory.** An agent at small d = u among agents at 0 hawks with probability Φ((u−θ)/σ), and
+its opponent with Φ((−u−θ)/σ). Each agent plays ~2 contests per sweep, so
+
+  du/dt ≈ [4δ φ(θ/σ)/σ − κ] u     (φ = standard normal density).
+
+The flat state is linearly unstable above the spinodal σ_sp, where the bracket vanishes
+(`transition.spinodal_sigma`; σ_sp = 1.65 for θ = 5, δ = 1, μ = 0.01). Below σ_sp it is stable to
+small perturbations but not to rare streaks of wins. The hierarchy branch exists at every σ.
+
+**Results** (θ = 5, μ = 0.01):
+
+| test | result | figure |
+|---|---|---|
+| two starts | σ = 1: flat stays flat and the hierarchy stays ordered for 100/κ (bistable). σ = 1.25: flat groups escape one by one at random times. σ ≥ 1.5: all order within a few 1/κ | fig11 |
+| nucleation | a long quiet period, then one agent breaks away (as despot or victim) and the rest orders in ~1/κ. All 2151 runs in which an agent reached \|d\| ≥ θ went on to order (median 85 sweeps later) | fig14, fig12 d |
+| escape times | σ = 1.0: no escape in 300/κ for any N. σ = 1.2: 41–1760/κ. σ ≥ 1.6: ~1/κ. Survival is close to exponential (memoryless) deep below σ_sp, and nearly deterministic near it | fig12 a, b |
+| group size | the lifetime *falls* with N, roughly as 1/N at σ = 1.2 (1760/κ at N = 25, 41/κ at N = 1600): nucleation is by single agents, so a bigger group has more chances. A thermal first-order transition would do the opposite | fig12 c |
+| hysteresis | the down-ramp stays ordered down to σ = 0.5, and the up-ramp from flat jumps from S = 0 to 1. The loop area levels off at ≈ 0.4 for N = 50, 200, 800 (original model: 0.008 at 15/κ per step). The up-jump moves only from σ ≈ 2.0 to 1.25 over a 100× slower ramp | fig13 |
+
+**Conclusion:** with "no gain" dove–dove contests, the change is **discontinuous and history-dependent**,
+with a metastable egalitarian state that escapes by single-agent nucleation. Unlike a thermal
+first-order transition, the barrier does not grow with N; noise, not group size, sets the lifetime.
 
 ## Validation results
 

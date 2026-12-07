@@ -1,0 +1,330 @@
+% !TEX program = pdflatex
+%==============================================================================
+%  Course talk (15 min) -- self-organized dominance hierarchies, hawk-dove model
+%  Build:   cd presentation && latexmk -pdf presentation.tex && latexmk -c
+%  Figures: python presentation/make_figures.py   (from the project root; reads data/*.npz)
+%  Visual style copied from SR/thesis/thesis_presentation/eloadas.tex (moloch, Fira Sans,
+%  same palette and helper macros). Speaker notes: notes.md.
+%  Animations (figures/anim_*.gif) are shown separately, outside the PDF.
+%==============================================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme[sectionpage=none]{moloch}
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault]{FiraSans}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{fontawesome5}
+\usepackage{xcolor}
+\usepackage{booktabs}
+
+\definecolor{srblue}{HTML}{1F6FB4}
+\definecolor{srorange}{HTML}{D97A1E}
+\definecolor{srgreen}{HTML}{2A9D78}
+\definecolor{srgrey}{HTML}{6E7079}
+\definecolor{srred}{HTML}{C0392B}
+\setbeamercolor{alerted text}{fg=srorange}
+\setbeamercolor{frametitle}{bg=srblue!85!black}
+\setbeamercolor{progress bar}{fg=srorange}
+
+\tikzset{
+  box/.style={rounded corners=3pt, draw=none, fill=#1!18, text width=2.2cm, align=center, minimum height=17mm, font=\footnotesize},
+  hyp/.style={rounded corners=4pt, fill=#1!13, text width=6.1cm, minimum height=15mm, align=left, font=\small, inner sep=2.5mm},
+}
+\newcommand{\kov}[1]{\par\medskip{\large\color{srorange}\faArrowRight\ \textbf{#1}}}
+\newcommand{\kicsi}[1]{{\footnotesize\color{srgrey}#1}}
+\newcommand{\keplet}[1]{\par\smallskip\colorbox{srblue!7}{\parbox{\dimexpr\linewidth-2\fboxsep}{\centering$\displaystyle #1$}}\par\smallskip}
+\graphicspath{{figures/}}
+
+\title{Dominance hierarchies from identical agents}
+\subtitle{A noisy hawk--dove model: noise, memory and group size}
+\author{Reichardt András Barna}
+\institute{ELTE TTK, Physics MSc}
+\date{Course project, 2026}
+
+\begin{document}
+
+% Title slide by hand: text on the left, the formation of a hierarchy (one run, all
+% d_i(t) from d = 0) fills the right edge.
+{\setbeamertemplate{background}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[anchor=north east, inner sep=0] at (current page.north east)
+      {\includegraphics[height=\paperheight]{title_hero.png}};
+  \end{tikzpicture}}
+\begin{frame}[plain]
+  \begin{minipage}[c][\textheight][c]{0.52\textwidth}\raggedright
+    {\usebeamerfont{title}\usebeamercolor[fg]{title}\inserttitle\par}
+    \medskip
+    {\usebeamerfont{subtitle}\usebeamercolor[fg]{subtitle}\insertsubtitle\par}
+    \medskip
+    {\color{srorange}\rule{\linewidth}{0.6pt}}\par
+    \bigskip
+    {\usebeamerfont{author}\insertauthor\par}
+    \medskip
+    {\usebeamerfont{institute}\insertinstitute\par}
+    \bigskip
+    {\usebeamerfont{date}\insertdate\par}
+  \end{minipage}
+\end{frame}}
+
+%------------------------------------------------------------------------------
+\section{Motivation}
+
+\begin{frame}{Pecking orders: where does the hierarchy come from?}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}
+      \item Many animal groups have a \textbf{dominance hierarchy}, often nearly \textbf{linear}: A beats B, B beats C, and A beats C \kicsi{(hens: Schjelderup-Ebbe, 1922)}
+      \item Benefit: once the order is known, most contests are settled \textbf{without a fight}
+      \item Two explanations:
+      \begin{itemize}\small
+        \item intrinsic differences (size, strength)
+        \item \textbf{self-organization}: winners keep winning, losers keep losing (winner--loser effect)
+      \end{itemize}
+    \end{itemize}
+    \column{0.42\textwidth}
+    \colorbox{srblue!8}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small
+      \textbf{Question of the project}\par\smallskip
+      Can \textbf{identical} agents build a stable hierarchy only from their contest history?\par\smallskip
+      Which parameters destroy it, and is the change \textbf{sharp} (a phase transition) or \textbf{gradual}?}}\par\medskip
+    \kicsi{Earlier models: Hogeweg \& Hesper (1983); Bonabeau, Theraulaz \& Deneubourg (1995), who reported a phase transition between egalitarian and hierarchical groups}
+  \end{columns}
+  \kov{Order from repeated local interactions + memory}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\section{Model}
+
+\begin{frame}{The model: one contest}
+  \centering
+  \begin{tikzpicture}[node distance=4mm, arr/.style={-{Stealth[length=2.5mm]}, very thick, srgrey}]
+    \node[box=srgrey]   (a) {\textbf{random pair}\\ $i, j$ out of $N$};
+    \node[box=srblue, right=of a]  (b) {\textbf{perceive}\\ the gap $d_i - d_j$\\ with noise $\sigma$};
+    \node[box=srblue, right=of b]  (c) {\textbf{decide}\\ hawk if the gap\\ looks $>\theta$, else dove};
+    \node[box=srorange, right=of c] (d) {\textbf{outcome}\\ H--D: hawk wins\\ H--H: fight\\ D--D: coin flip};
+    \node[box=srgreen, right=of d]  (e) {\textbf{update}\\ winner $+\delta$\\ loser $-\delta$\\ all forget};
+    \draw[arr] (a) -- (b); \draw[arr] (b) -- (c); \draw[arr] (c) -- (d); \draw[arr] (d) -- (e);
+  \end{tikzpicture}\par\medskip
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \keplet{\hat\Delta_i = d_i - d_j + \varepsilon_i,\qquad \varepsilon_i\sim\mathcal N(0,\sigma^2)}
+    \keplet{\text{hawk} \iff \hat\Delta_i > \theta}\vspace{-1mm}
+    \keplet{P(i \text{ wins a fight}) = \frac{1}{1+e^{-\beta (d_i - d_j)}}}
+    \column{0.48\textwidth}
+    \keplet{d \;\to\; (1-\mu)\,d \quad\text{per sweep}}
+    \small
+    \begin{itemize}
+      \item $d_i$: dominance = \textbf{remembered} contest history; everybody starts at $d = 0$
+      \item 1 sweep = $N$ contests; forgetting acts continuously, rate $\kappa = -\ln(1-\mu)$
+      \item Perception decides who plays hawk; only a real fight (H--H) is decided by the \emph{true} gap
+    \end{itemize}
+    \kicsi{Python + numba, $\sim 10^7$ contests/s}
+  \end{columns}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{What we vary and what we measure}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \small
+    \begin{tabular}{@{}lll@{}}
+      \toprule
+      & meaning & values \\ \midrule
+      \textcolor{srorange}{$\boldsymbol\sigma$} & perception noise & $10^{-1}$--$10^4$ \\
+      \textcolor{srorange}{$\boldsymbol\mu$} & forgetting per sweep & $10^{-3}$--$0.9$ \\
+      \textcolor{gray}{$\kappa$} & \textcolor{gray}{same, continuous} & \textcolor{gray}{$-\ln(1-\mu) \approx \mu$} \\
+      \textcolor{srorange}{$\boldsymbol N$} & group size & 10--1600 \\
+      $\theta$ & hawk threshold & 0 \kicsi{(variant: 5)} \\
+      $\beta$ & fight steepness & 1 \\
+      $\delta$ & step per contest & 1 \kicsi{(D--D: 1 / 0)} \\ \bottomrule
+    \end{tabular}\par\medskip
+    Natural scale and control parameter:
+    \keplet{d_{\max} = \frac{2\delta}{\kappa}\ \text{(range)},\qquad x = \frac{\sigma\kappa}{\delta} = \frac{2\sigma}{d_{\max}}}
+    \kicsi{$x$: noise vs.\ range of a perfect hierarchy\\ time unit: memory time $1/\kappa$ ($\approx 100$ sweeps)}
+    \column{0.45\textwidth}
+    \small Observables (stationary averages):
+    \begin{itemize}\small
+      \item \textbf{hierarchy strength} $S = \mathrm{std}(d)/\mathrm{std}_{\text{perfect}}$\\ \kicsi{1 = perfect, evenly spaced hierarchy}
+      \item \textbf{linearity} $h'$ (Landau--de Vries)\\ \kicsi{1 = linear, random $\approx 3/(N+1)$}
+      \item \textbf{escalation}: fraction of H--H fights\\ \kicsi{0 = settled without fights, $\tfrac14$ = random play}
+      \item \textbf{rank stability}: Kendall $\tau$ over time
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{Expectations}
+  \centering
+  \begin{tikzpicture}[node distance=4mm and 6mm]
+    \node[hyp=srblue] (h1) {\textbf{1. Order from nothing.} Small noise and long memory give a stable, linear hierarchy, and fights die out.};
+    \node[hyp=srblue, right=of h1] (h2) {\textbf{2. Noise and forgetting destroy it.} But noise compared to what: the gap between \emph{neighbours} ($\sim\! d_{\max}/N$) or the \emph{whole range} $d_{\max}$?};
+    \node[hyp=srorange, below=of h1] (h3) {\textbf{3. Large groups are harder.} More pairs, fewer contests per pair, smaller gaps between neighbours.};
+    \node[hyp=srorange, right=of h3] (h4) {\textbf{4. Phase transition?} If yes, it should get \emph{sharper} with $N$, show diverging fluctuations, and \emph{hysteresis}.};
+  \end{tikzpicture}\par\medskip
+  \kicsi{Tests for 4: finite-size scaling ($N = 25$--$1600$), slow ramps of the noise up and down, two very different starting states.}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\section{Results}
+
+\begin{frame}{1. A hierarchy forms from identical agents}
+  \centering
+  \includegraphics[width=\textwidth]{s_formation.pdf}\\[-1mm]
+  \kicsi{$N = 50$, $\sigma = 2$, $\mu = 0.01$, $\theta = 0$. Colour: final rank.}
+  \begin{itemize}\small
+    \item Early random wins are amplified; the ranks are fixed within $\sim\!100$ sweeps, the spread grows until it fills $\pm 2\delta/\kappa$
+    \item Once the order is clear, almost every contest is hawk vs.\ dove: fights $<1\%$
+  \end{itemize}
+  \kov{Expectation 1 holds: winner effect + memory = hierarchy}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{2. Where does the hierarchy break down?}
+  \centering
+  \includegraphics[width=0.9\textwidth]{s_phase.pdf}\\[-1mm]
+  \kicsi{$N = 50$; mean of 10 seeds, $19 \times 25$ grid, 4750 runs}
+  \begin{itemize}\small
+    \item Boundary at $\sigma \approx 2\delta/\kappa$: noise matching the \textbf{whole range} (typical gap), for every $N$
+    \item High noise: $\frac14$ of contests become real fights (right), won by the stronger, so it still wins 63\%
+    \item All $\mu$ collapse onto one curve in $x = \sigma\kappa/\delta$ (backup): from here on we sweep $x$ only
+  \end{itemize}
+  \kov{Noise doesn't erase the hierarchy: signalled becomes fought}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{3. Group size: the top stays, the middle blurs}
+  \centering
+  \includegraphics[width=\textwidth]{s_groupsize.pdf}\\[-1mm]
+  \begin{itemize}\small
+    \item Linearity drops with $N$ at intermediate noise ($h'$: 0.97 $\to$ 0.49 at $x = 3$)
+    \item A random pair is equally well ordered for every $N$; rank \textbf{neighbours} are only $\sim\! 4\delta/(\kappa N)$ apart, so their contests become coin flips $\propto 1/N$
+  \end{itemize}
+  \kov{Large groups: clear top and bottom, random order in between}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{4. Is it a phase transition? Finite-size scaling}
+  \centering
+  \includegraphics[width=\textwidth]{s_fss.pdf}\\[-1mm]
+  \kicsi{7 group sizes $\times$ 25 noise levels $\times$ 8 seeds, $100/\kappa$ sweeps each}
+  \begin{itemize}\small
+    \item $S(x)$ is the same for $N = 25$ and $1600$; no sharpening
+    \item Fluctuations: $\chi = N\,\mathrm{Var}(S)$ stays at $0.010$, i.e.\ ordinary $1/\sqrt N$ noise; relaxation time stays $\approx 2/\kappa$
+  \end{itemize}
+  \kov{No sign of a phase transition}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{5. Hysteresis and two starting states}
+  \centering
+  \includegraphics[width=\textwidth]{s_hysteresis.pdf}\\[-1mm]
+  \begin{itemize}\small
+    \item Ramping the noise up and down leaves a loop, but its area falls as $1/T$: it is only the delay of a system relaxing in $\sim\!1/\kappa$, the same for every $N$
+    \item From a flat start and from a perfect hierarchy the group reaches the same state
+  \end{itemize}
+  \kov{Smooth crossover: one stable state for every noise level}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\section{Variant}
+
+\begin{frame}{Why no transition? A variant: doves walk away}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \small
+    \begin{itemize}
+      \item The D--D coin flip keeps creating differences: an egalitarian state can never persist
+      \item \textbf{Variant:} two doves walk away, nobody's $d$ changes ($\delta_{DD} = 0$); hawk only above $\theta = 5$
+      \item The flat state ($d = 0$, all doves) can only be left by a noise-driven hawk move
+    \end{itemize}
+    Linear stability of one agent at $d = u$ in a flat group:
+    \keplet{\dot u = \Bigl[\frac{4\delta}{\sigma}\,\varphi\Bigl(\frac{\theta}{\sigma}\Bigr) - \kappa\Bigr] u}
+    \kicsi{$\varphi$: standard normal density}
+    \column{0.45\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{s_v1_rate.pdf}\\
+    \kicsi{The flat state is linearly stable below the spinodal $\sigma_{sp} = 1.65$}
+  \end{columns}
+  \kov{Expectation: two stable states, so a real (first-order) transition}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{6. Variant: how a hierarchy nucleates}
+  \centering
+  \includegraphics[width=\textwidth]{s_v1_nucleation.pdf}\\[-1mm]
+  \kicsi{$N = 200$, $\sigma = 1.25 < \sigma_{sp}$, $\theta = 5$; colour: final $d$}
+  \begin{itemize}\small
+    \item Long quiet period: rare hawk moves, and the small differences fade away
+    \item One agent gets a few lucky wins in a row; once others see it as different by $\approx\theta$ it runs away (as despot or as victim)
+    \item Its wins and losses shake the rest loose: the whole hierarchy forms in $\sim\!1/\kappa$
+  \end{itemize}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{7. Variant: same parameters, two outcomes}
+  \centering
+  \includegraphics[width=\textwidth]{s_v1_bistability.pdf}\\[-1mm]
+  \kicsi{$N = 800$, $\theta = 5$; each line one seed; blue: flat start, orange: perfect hierarchy}
+  \begin{itemize}\small
+    \item $\sigma = 1$: the flat group stays flat and the hierarchy stays a hierarchy, for 100 memory times
+    \item $\sigma = 1.25$: flat groups break away one by one, at \textbf{random} times; $\sigma \geq 1.5$: all order within a few $1/\kappa$
+  \end{itemize}
+  \kov{Bistability: the outcome depends on the history}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{8. Variant: how long does equality last?}
+  \centering
+  \includegraphics[width=\textwidth]{s_v1_escape.pdf}\\[-1mm]
+  \kicsi{Flat start, 7 group sizes $\times$ 12 noise levels $\times$ 32 seeds, runs stopped at $300/\kappa$}
+  \begin{itemize}\small
+    \item $\sigma = 1.0$: no group left the flat state within $300/\kappa$; $\sigma = 1.2$: hundreds of memory times; $\sigma \geq 1.6$: about one
+    \item Below $\sigma_{sp}$ the escape time is random and memoryless; every run where one agent reached $|d| \geq \theta$ became ordered
+    \item Bigger groups have more agents that can break away, so they escape \textbf{sooner}
+  \end{itemize}
+  \kov{Metastable egalitarian state; noise sets its lifetime}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\begin{frame}{9. Variant: same hysteresis test, opposite answer}
+  \centering
+  \includegraphics[width=\textwidth]{s_v1_hysteresis.pdf}\\[-1mm]
+  \begin{itemize}\small
+    \item Up from flat: nothing until noise nucleates a hierarchy, then $S$ jumps $0 \to 1$. Down: the hierarchy never dissolves
+    \item Original loop closes as $1/T$ (lag); the variant's stays at $\approx 0.4$ for every $N$
+    \item No single transition point: a 100$\times$ slower ramp moves the jump from $\sigma \approx 2.0$ to $1.25$
+  \end{itemize}
+  \kov{Loop does not close: a real transition. Hierarchy is irreversible}
+\end{frame}
+
+%------------------------------------------------------------------------------
+\section{Summary}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Identical agents with memory build a \textbf{linear dominance hierarchy}; fights then become rare
+    \item Noise destroys it only when it reaches the \textbf{whole range} $2\delta/\kappa$, so a single variable $x = \sigma\kappa/\delta$ controls the order
+    \item Large groups keep the top and bottom but lose the order between \textbf{neighbours} ($\propto 1/N$)
+    \item In the base model the change is a \textbf{smooth crossover}: no finite-size sharpening, no lasting hysteresis
+    \item If two doves simply walk away, equality becomes \textbf{metastable}: bistability, nucleation by a single agent, a loop that stays open, and a lifetime that \emph{falls} with $N$
+  \end{itemize}
+  \kov{Whether a hierarchy appears sharply depends on what happens between two doves}
+  \par\medskip
+  \kicsi{Next steps: individual quality and costs of fighting; pairwise memory instead of a global reputation $d$.\quad Code: \texttt{github.com/ABReichardt/bioinsp}}
+\end{frame}
+
+%==============================================================================
+\appendix
+
+%------------------------------------------------------------------------------
+\begin{frame}{Backup: one control parameter: $x = \sigma\kappa/\delta$}
+  \centering
+  \includegraphics[width=\textwidth]{s_collapse.pdf}\\[-1mm]
+  \begin{itemize}\small
+    \item In units of $d_{\max}$ the dynamics only depends on $\sigma\kappa/\delta$ (when $\theta = 0$, $\kappa \ll 1$, fights decisive), so the curves collapse
+    \item The change happens at $x \approx 2$--$3$
+  \end{itemize}
+  \kov{A 2D phase diagram reduces to a single variable}
+\end{frame}
+
+\end{document}

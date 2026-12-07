@@ -6,6 +6,10 @@
     python plot.py fss         data/fss.npz          (fig7_fss, fig10_resolution)
     python plot.py hysteresis  data/hysteresis.npz   (fig8_hysteresis)
     python plot.py bistability data/bistability.npz  (fig9_bistability)
+    python plot.py v1-bistability data/v1_bistability.npz                        (fig11)
+    python plot.py escape         data/v1_escape.npz                             (fig12)
+    python plot.py v1-hysteresis  data/v1_hysteresis.npz --compare data/hysteresis.npz  (fig13)
+    python plot.py nucleation     data/v1_nucleation.npz                         (fig14)
 
 Every figure is saved as PNG and PDF.
 """
@@ -510,16 +514,275 @@ def fig_bistability(path: str, out: Path) -> None:
     save(fig, out, "fig9_bistability")
 
 
+# ---------------------------------------------------------------- variant 1: no-gain D–D, theta > 0
+def _sigma_sp(base: Params) -> float:
+    from transition import spinodal_sigma
+    return spinodal_sigma(base)
+
+
+def _variant_note(base: Params) -> str:
+    return (f"variant 1: D–D contests change nothing (δ_dd = {base.steps[2]:g}), hawk threshold θ = {base.theta:g}; "
+            f"μ = {base.mu:g}, β = {base.beta:g}, δ = {base.delta:g}")
+
+
+def lifetime_mle(t: np.ndarray, t_max: float) -> tuple[float, float, bool]:
+    """Mean escape time from censored exponential data: (estimate, std error, is_lower_bound).
+
+    tau = (total observed time) / (number of escapes). With no escapes, a 95% lower bound.
+    """
+    t = np.asarray(t, dtype=float)
+    k = np.isfinite(t).sum()
+    total = np.minimum(t, t_max).sum()
+    if k == 0:
+        return total / 3.0, np.nan, True
+    return total / k, total / k / np.sqrt(k), False
+
+
+def fig_v1_bistability(path: str, out: Path) -> None:
+    """Variant 1: flat vs ordered start, every seed drawn (escapes happen at random times)."""
+    D, base, cfg = load_npz(path)
+    kappa = decay_rate(base)
+    N, t = D["N"], D["t"] * kappa
+    sig = D["x"] * base.delta / kappa
+    fig, axs = plt.subplots(N.size, sig.size, figsize=(2.6 * sig.size + 0.6, 2.2 * N.size + 0.5),
+                            sharex=True, sharey=True, squeeze=False)
+    labels = {"flat": "start: all d = 0", "ordered": "start: perfect hierarchy"}
+    for i, n in enumerate(N):
+        for j, sv in enumerate(sig):
+            ax = axs[i, j]
+            for m, init in enumerate(cfg["inits"]):
+                for k, s in enumerate(D["S"][i, j, m]):
+                    ax.plot(t, s, color=CATEGORICAL[m], lw=0.9, alpha=0.75,
+                            label=labels[init] if k == 0 else None)
+            if i == 0:
+                ax.set_title(f"σ = {sv:.3g}  (σ/θ = {sv / base.theta:.2g})")
+            if j == 0:
+                ax.set_ylabel(f"N = {n}\nS = std(d)/std_perfect")
+            if i == N.size - 1:
+                ax.set_xlabel("time  (× 1/κ)")
+    axs[0, 0].set(ylim=(-0.03, 1.08), xlim=(0, t[-1]))
+    fig.tight_layout()
+    fig.legend(*axs[0, 0].get_legend_handles_labels(), loc="lower center", ncols=2, bbox_to_anchor=(0.5, 1.0))
+    fig.text(0.0, -0.01, f"each line one seed ({D['S'].shape[3]} per start). Flat state loses linear stability "
+             f"at σ_sp = {_sigma_sp(base):.3g}. " + _variant_note(base),
+             color=MUTED, fontsize=7, va="top", ha="left", transform=fig.transFigure)
+    save(fig, out, "fig11_v1_bistability")
+
+
+def fig_escape(path: str, out: Path) -> None:
+    """Variant 1: escape-time statistics of the flat (egalitarian) state."""
+    D, base, cfg = load_npz(path)
+    N, sig, kappa = D["N"], D["sigma"], decay_rate(base)
+    t_max = cfg["t_max_sweeps"]
+    s_sp = cfg["sigma_spinodal"]
+    T = D["t_esc"]                                              # (N, sigma, seed), inf = censored
+    cols = _ordinal(N.size)
+    fig, axs = plt.subplots(2, 2, figsize=(10.5, 7.2))
+
+    # (a) survival curves at one N: straight on log-y = exponential = memoryless nucleation
+    ax = axs[0, 0]
+    iN = int(np.argmin(np.abs(N - 200)))
+    meta = [j for j in range(sig.size) if sig[j] < s_sp and np.isfinite(T[iN, j]).sum() >= 4]
+    sc = _ordinal(len(meta) + 1)[1:]
+    tt = np.linspace(0, t_max, 400)
+    for c, j in zip(sc, meta):
+        surv = (T[iN, j][None, :] > tt[:, None]).mean(1)
+        ax.step(tt * kappa, surv, where="post", color=c, lw=1.5, label=f"σ = {sig[j]:g}")
+    ax.set(yscale="log", ylim=(0.8 / T.shape[-1], 1.1), xlim=(0, t_max * kappa),
+           xlabel="time  (× 1/κ)", ylabel="P(group still flat)")
+    ax.legend(loc="upper right", ncols=2)
+    ax.set_title(f"(a) Survival of the flat state, N = {N[iN]}")
+
+    # (b) Arrhenius plot: lifetime vs (theta/sigma)^2
+    ax = axs[0, 1]
+    z = (base.theta / sig) ** 2
+    for i, n in enumerate(N):
+        est = np.array([lifetime_mle(T[i, j], t_max) for j in range(sig.size)], dtype=object)
+        tau, err, lb = est[:, 0].astype(float) * kappa, est[:, 1].astype(float) * kappa, est[:, 2].astype(bool)
+        ax.errorbar(z[~lb], tau[~lb], yerr=err[~lb], color=cols[i], marker="o", ms=3, lw=1.3, label=f"N = {n}")
+        if lb.any():
+            ax.plot(z[lb], tau[lb], color=cols[i], marker="^", ls="none", ms=5, mfc="white")
+    ax.axvline((base.theta / s_sp) ** 2, color=INK, ls="--", lw=1)
+    ax.annotate("← flat state linearly unstable", xy=((base.theta / s_sp) ** 2, 0.97),
+                xycoords=("data", "axes fraction"), fontsize=7, color=INK2, va="top", ha="right")
+    ax.set(yscale="log", xlabel="(θ/σ)²", ylabel="mean time to hierarchy  (× 1/κ)")
+    ax.set_title("(b) Arrhenius law: lifetime ~ exp(c·θ²/σ²)")
+    ax.plot([], [], color=MUTED, marker="^", ls="none", mfc="white", label="no escape: lower bound")
+    ax.legend(loc="upper left", fontsize=7)
+
+    # (c) lifetime vs N at fixed sigma
+    ax = axs[1, 0]
+    pick = [j for j in range(sig.size) if sig[j] <= s_sp * 1.1 and
+            all(np.isfinite(T[i, j]).sum() >= 4 for i in range(N.size))]
+    for c, j in enumerate(pick):
+        tau = np.array([lifetime_mle(T[i, j], t_max)[0] for i in range(N.size)]) * kappa
+        err = np.array([lifetime_mle(T[i, j], t_max)[1] for i in range(N.size)]) * kappa
+        ax.errorbar(N, tau, yerr=err, marker="o", color=CATEGORICAL[c % 8], lw=1.4, label=f"σ = {sig[j]:g}")
+    if pick:
+        j = pick[0]
+        t0 = lifetime_mle(T[0, j], t_max)[0] * kappa
+        ax.plot(N, t0 * N[0] / N, color=MUTED, ls="--", lw=1, label="∝ 1/N (one nucleus suffices)")
+    ax.set(xscale="log", yscale="log", xlabel="group size N", ylabel="mean time to hierarchy  (× 1/κ)")
+    ax.set_xticks(N, [str(n) for n in N])
+    ax.minorticks_off()
+    ax.legend(loc="lower left", fontsize=7)
+    ax.set_title("(c) Group size barely matters")
+
+    # (d) from the first runaway agent to an ordered group
+    ax = axs[1, 1]
+    lag = (D["t_esc"] - D["t_nuc"]) * kappa
+    data, pos = [], []
+    for i in range(N.size):
+        v = lag[i][np.isfinite(lag[i])]
+        if v.size:
+            data.append(v)
+            pos.append(i)
+    bp = ax.boxplot(data, positions=pos, widths=0.55, showfliers=False, patch_artist=True,
+                    medianprops=dict(color=INK, lw=1.2))
+    for b, i in zip(bp["boxes"], pos):
+        b.set(facecolor=cols[i], edgecolor=INK2, alpha=0.9)
+    ax.set_xticks(range(N.size), [str(n) for n in N])
+    ax.set(xlabel="group size N", ylabel="time from first |d| ≥ θ to S > ½  (× 1/κ)", ylim=(0, None))
+    ax.set_title("(d) Avalanche after nucleation (all σ pooled)")
+
+    fig.tight_layout()
+    fig.suptitle(f"Escape from the egalitarian state  ({T.shape[-1]} seeds per point; runs stop at "
+                 f"{t_max * kappa:.0f}/κ; σ_sp = {s_sp:.3g})", x=0.01, y=1.02, ha="left", fontsize=9, color=INK2)
+    fig.text(0.0, -0.01, _variant_note(base), color=MUTED, fontsize=7, va="top", ha="left",
+             transform=fig.transFigure)
+    save(fig, out, "fig12_v1_escape")
+
+
+def _loop_area(D: dict) -> np.ndarray:
+    return np.trapezoid(np.abs(D["S_up"] - D["S_down"]), np.log10(D["x"]), axis=-1)
+
+
+def _jump_x(x: np.ndarray, s_up: np.ndarray, level: float = 0.5) -> float:
+    """First x on the up-ramp where S exceeds ``level`` (log-interpolated)."""
+    k = np.argmax(s_up > level)
+    if k == 0:
+        return np.nan
+    lx = np.log10(x)
+    return 10 ** np.interp(level, [s_up[k - 1], s_up[k]], [lx[k - 1], lx[k]])
+
+
+def fig_v1_hysteresis(path: str, out: Path, compare: str | None = None) -> None:
+    """Variant 1 ramps: loops that do not close, compared with the original model."""
+    D, base, cfg = load_npz(path)
+    kappa = decay_rate(base)
+    N, holds = D["N"], D["hold"]
+    sig = D["x"] * base.delta / kappa
+    s_sp = _sigma_sp(base)
+    iN = N.size - 1
+    fig, axs = plt.subplots(1, 3, figsize=(12, 3.7), gridspec_kw={"width_ratios": [1.3, 1, 1]})
+
+    ax = axs[0]
+    show = sorted({int(np.argmin(np.abs(holds - v))) for v in (0.5, 5.0, 50.0)})
+    shades = _ordinal(len(show) + 1)[1:]
+    for c, h in zip(shades, show):
+        up, dn = D["S_up"][iN, h].mean(0), D["S_down"][iN, h].mean(0)
+        ax.fill_between(sig, dn, up, color=c, alpha=0.2, lw=0)
+        ax.plot(sig, up, color=c, lw=1.5, label=f"T = {holds[h]:g}/κ per step")
+        ax.plot(sig, dn, color=c, lw=1.5, ls="--")
+    ax.plot([], [], color=INK2, lw=1.2, label="ramp up (from flat)")
+    ax.plot([], [], color=INK2, lw=1.2, ls="--", label="ramp down")
+    ax.axvline(s_sp, color=INK, ls=":", lw=1)
+    ax.text(s_sp * 1.08, 0.5, "σ_sp", fontsize=7, color=INK2)
+    ax.axvline(2 * base.delta / kappa, color=MUTED, ls=":", lw=1)
+    ax.text(2 * base.delta / kappa * 1.08, 0.5, "2δ/κ", fontsize=7, color=INK2)
+    ax.set(xscale="log", xlabel="perception noise σ", ylabel="S = std(d) / std_perfect", ylim=(-0.02, 1.05))
+    ax.legend(loc="center left", fontsize=7)
+    ax.set_title(f"(a) Ramp loops, N = {N[iN]}")
+
+    ax = axs[1]
+    A = _loop_area(D)                                             # (N, hold, seed)
+    for i, n in enumerate(N):
+        m, e = _sem(A[i])
+        ax.errorbar(holds, m, yerr=e, color=CATEGORICAL[i], marker="o", lw=1.4, label=f"variant 1, N = {n}")
+    if compare:
+        C, cb, _ = load_npz(compare)
+        Ac = _loop_area(C)
+        m, e = _sem(Ac[-1])
+        ax.errorbar(C["hold"], m, yerr=e, color=MUTED, marker="s", ms=3.5, lw=1.2, ls="--",
+                    label=f"original model, N = {C['N'][-1]}")
+    ax.set(xscale="log", yscale="log", xlabel="time per step  T  (× 1/κ)",
+           ylabel="loop area  ∫|S_up − S_down| d log₁₀σ")
+    ax.legend(loc="lower left", fontsize=7)
+    ax.set_title("(b) Variant 1: the loop stays open")
+
+    ax = axs[2]
+    for i, n in enumerate(N):
+        xj = np.array([[_jump_x(D["x"], D["S_up"][i, h, s]) for s in range(D["S_up"].shape[2])]
+                       for h in range(holds.size)]) * base.delta / kappa
+        m, e = _sem(xj)
+        ax.errorbar(holds, m, yerr=e, color=CATEGORICAL[i], marker="o", lw=1.4, label=f"N = {n}")
+    ax.axhline(s_sp, color=INK, ls=":", lw=1, label="σ_sp (linear instability)")
+    ax.set(xscale="log", xlabel="time per step  T  (× 1/κ)", ylabel="σ where the up-ramp orders (S > ½)")
+    ax.legend(loc="upper right", fontsize=7)
+    ax.set_title("(c) Ordering point drifts slowly with T")
+    fig.tight_layout()
+    fig.suptitle(f"Hysteresis, variant 1  ({D['S_up'].shape[2]} seeds; S averaged over each step; mean ± s.e.m.)",
+                 x=0.01, y=1.03, ha="left", fontsize=9, color=INK2)
+    fig.text(0.0, -0.01, _variant_note(base), color=MUTED, fontsize=7, va="top", ha="left",
+             transform=fig.transFigure)
+    save(fig, out, "fig13_v1_hysteresis")
+
+
+def fig_nucleation(path: str, out: Path) -> None:
+    """Variant 1: one escape from the flat state, every agent's d(t) around the event."""
+    D, base, cfg = load_npz(path)
+    d, t = D["d"], D["t"] - cfg["t_esc"]
+    theta = base.theta
+    # first agent to reach |d| >= theta (agents that never do get index len(t))
+    hit = np.where((np.abs(d) >= theta).any(0), np.argmax(np.abs(d) >= theta, axis=0), d.shape[0])
+    first = int(hit.argmin())
+    t_nuc = t[hit[first]]
+    fig, axs = plt.subplots(2, 1, figsize=(8.5, 5.6), sharex=True, gridspec_kw={"height_ratios": [2.2, 1]})
+    ax = axs[0]
+    final = d[-1]
+    norm = Normalize(-np.abs(final).max(), np.abs(final).max())
+    for k in np.argsort(np.abs(final)):
+        if k != first:
+            ax.plot(t, d[:, k], color=DIV(norm(final[k])), lw=0.6, alpha=0.8)
+    ax.plot(t, d[:, first], color=INK, lw=1.8, label="first agent to reach |d| = θ")
+    ax.axhspan(-theta, theta, color=GRID, alpha=0.6, lw=0)
+    ax.set_yscale("symlog", linthresh=theta, linscale=1.2)
+    ax.set(ylabel="dominance $d_i$  (symlog; linear inside ±θ)")
+    ax.legend(loc="upper left")
+    ax.set_title(f"How a hierarchy nucleates  (N = {base.N}, σ = {cfg['sigma']:g}, θ = {theta:g}, "
+                 f"σ_sp = {cfg['sigma_spinodal']:.3g})")
+    fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=DIV), ax=axs, label="final d", pad=0.015)
+
+    ax = axs[1]
+    act = (np.abs(d) >= theta).mean(1)
+    S = d.std(1) / std_perfect(base)
+    ax.plot(t, act, color=CATEGORICAL[1], label="fraction with |d| ≥ θ")
+    ax.plot(t, S, color=CATEGORICAL[0], label="S = std(d)/std_perfect")
+    for ax_ in axs:
+        ax_.axvline(t_nuc, color=MUTED, ls="--", lw=1)
+        ax_.axvline(0, color=MUTED, ls=":", lw=1)
+    ax.text(t_nuc, 1.02, " nucleus", fontsize=7, color=INK2, va="bottom", ha="left")
+    ax.text(0, 1.02, " S = ½", fontsize=7, color=INK2, va="bottom", ha="left")
+    ax.set(xlabel="time relative to escape (sweeps)", ylabel="fraction / S", ylim=(0, 1.0), xlim=(t[0], t[-1]))
+    ax.legend(loc="center left")
+    fig.text(0.0, -0.01, _variant_note(base) + f"; escape at t = {cfg['t_esc']} sweeps from a flat start",
+             color=MUTED, fontsize=7, va="top", ha="left", transform=fig.transFigure)
+    save(fig, out, "fig14_v1_nucleation")
+
+
 # ---------------------------------------------------------------- CLI
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("single", "phase", "scaling", "fss", "hysteresis", "bistability"):
+    for name in ("single", "phase", "scaling", "fss", "hysteresis", "bistability",
+                 "escape", "nucleation", "v1-hysteresis", "v1-bistability"):
         sp = sub.add_parser(name)
         sp.add_argument("path")
         sp.add_argument("--out", default="figures")
         if name == "single":
             sp.add_argument("--color-by", choices=("rank", "q"), default="rank")
+        if name == "v1-hysteresis":
+            sp.add_argument("--compare", default=None, help="original-model hysteresis .npz to overlay")
     a = ap.parse_args()
     set_style()
     out = Path(a.out)
@@ -538,8 +801,16 @@ def main() -> None:
         fig_resolution(a.path, out)
     elif a.cmd == "hysteresis":
         fig_hysteresis(a.path, out)
-    else:
+    elif a.cmd == "bistability":
         fig_bistability(a.path, out)
+    elif a.cmd == "escape":
+        fig_escape(a.path, out)
+    elif a.cmd == "nucleation":
+        fig_nucleation(a.path, out)
+    elif a.cmd == "v1-hysteresis":
+        fig_v1_hysteresis(a.path, out, a.compare)
+    else:
+        fig_v1_bistability(a.path, out)
 
 
 if __name__ == "__main__":

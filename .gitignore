@@ -8,3 +8,5 @@ logs/
 # animations: large and regenerated in ~1 min (python animate.py ...)
 *.gif
 *.mp4
+*.nav
+*.snm

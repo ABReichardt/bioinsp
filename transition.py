@@ -26,6 +26,22 @@ Plus two resolution measures, computed from the exact contest-outcome probabilit
     python transition.py fss         --out data/fss.npz
     python transition.py hysteresis  --out data/hysteresis.npz
     python transition.py bistability --out data/bistability.npz
+
+Variant 1: "no gain" dove–dove contests (delta_dd = 0) with a hawk threshold theta > 0.
+Without coin flips the flat state (all d = 0, everyone plays dove) can only be left
+through noise-driven hawk moves, so it can be metastable. Two more experiments:
+
+  escape       From a flat start at fixed sigma: time until one agent first reaches |d| >= theta
+               (nucleation) and until the group is ordered (S > 1/2). Exponentially
+               distributed escape times = memoryless nucleation out of a metastable state.
+  nucleation   One run recorded every sweep around its escape (for the d_i(t) figure).
+
+    python transition.py escape      --delta-dd 0 --theta 5 --out data/v1_escape.npz
+    python transition.py nucleation  --delta-dd 0 --theta 5 --out data/v1_nucleation.npz
+    python transition.py hysteresis  --delta-dd 0 --theta 5 --x-min 0.005 --x-max 10 --n-x 61 \
+                                     --hold 0.5 1.5 5 15 50 --out data/v1_hysteresis.npz
+    python transition.py bistability --delta-dd 0 --theta 5 --sigma 1 1.25 1.5 2.5 \
+                                     --duration 100 --every 10 --out data/v1_bistability.npz
 """
 from __future__ import annotations
 
@@ -36,6 +52,7 @@ from pathlib import Path
 
 import numpy as np
 from joblib import Parallel, delayed
+from scipy.optimize import brentq
 from scipy.special import expit, ndtr
 
 import model  # numba kernels referenced as model.<name>: they pickle by reference for joblib
@@ -118,6 +135,26 @@ def sigma_of(x: float | np.ndarray, p: Params) -> float | np.ndarray:
     return x * p.delta / decay_rate(p)
 
 
+def flat_growth_rate(sigma: float | np.ndarray, p: Params) -> float | np.ndarray:
+    """Linear growth rate (per sweep) of one agent's d around the flat state, variant 1.
+
+    With delta_dd = 0 an agent at small d = u among agents at 0 hawks with prob
+    a = Phi((u - theta)/sigma); its opponent with b = Phi((-u - theta)/sigma). It plays
+    ~2 contests per sweep, so du/dt = 2 delta (a - b) - kappa u ~ [4 delta phi(theta/sigma)/sigma - kappa] u.
+    Positive: the flat state is linearly unstable (deterministic, fast hierarchy formation).
+    """
+    sigma = np.asarray(sigma, dtype=float)
+    z = p.theta / sigma
+    return 4.0 * p.delta * np.exp(-0.5 * z * z) / np.sqrt(2 * np.pi) / sigma - decay_rate(p)
+
+
+def spinodal_sigma(p: Params) -> float:
+    """Noise level at which the flat state loses linear stability (variant 1, theta > 0)."""
+    if p.theta <= 0:
+        return 0.0
+    return float(brentq(lambda s: flat_growth_rate(s, p), 0.05 * p.theta, p.theta))
+
+
 def autocorr_time(y: np.ndarray, c: float = 5.0) -> float:
     """Integrated autocorrelation time (in samples), Sokal's automatic window."""
     y = y - y.mean()
@@ -168,6 +205,40 @@ def _bist_one(p: Params, x: float, init: str, n_sweeps: int, every: int) -> dict
     S0 = sim.d.std() / sim.s_perf
     r = sim.sample(s, n_sweeps, every, resolution=False)
     return {"S": np.concatenate([[S0], r["S"]])}
+
+
+def _escape_one(p: Params, sigma: float, t_max: int, every: int) -> dict:
+    """Flat start; first times (sweeps) of nucleation (max|d| >= theta) and escape (S > 1/2)."""
+    sim = Sim(p)
+    t_nuc, t = np.inf, 0
+    while t < t_max:
+        sim.advance(sigma, every)
+        t += every
+        if t_nuc == np.inf and np.abs(sim.d).max() >= p.theta:
+            t_nuc = t
+        if sim.d.std() / sim.s_perf > 0.5:
+            return {"t_nuc": float(t_nuc), "t_esc": float(t)}
+    return {"t_nuc": float(t_nuc), "t_esc": np.inf}
+
+
+def _nucleation_one(p: Params, sigma: float, before: int, after: int, t_max: int) -> dict | None:
+    """Run from flat until escape; return d(t) every sweep from ``before`` sweeps before the
+    escape to ``after`` sweeps after it (None if no escape within t_max). If the escape
+    comes before ``before`` sweeps, the window starts with the flat initial state (d = 0)."""
+    sim = Sim(p)
+    buf = np.zeros((before, p.N))  # ring buffer; zeros = the flat start at t <= 0
+    for t in range(1, t_max + 1):
+        sim.advance(sigma, 1)
+        buf[t % before] = sim.d
+        if sim.d.std() / sim.s_perf > 0.5:
+            past = np.roll(buf, -(t % before) - 1, axis=0)       # oldest first, ends at t
+            future = np.empty((after, p.N))
+            for k in range(after):
+                sim.advance(sigma, 1)
+                future[k] = sim.d
+            D = np.vstack([past, future])
+            return {"d": D, "t": np.arange(t - before + 1, t + after + 1), "t_esc": t}
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +303,8 @@ def cmd_hysteresis(a: argparse.Namespace, base: Params) -> None:
 
 
 def cmd_bistability(a: argparse.Namespace, base: Params) -> None:
-    Ns, xs, seeds = np.array(a.N), np.array(a.x), _seeds(a.seed, a.seeds)
+    xs = np.array(a.x) if a.sigma is None else np.array(a.sigma) * decay_rate(base) / base.delta
+    Ns, seeds = np.array(a.N), _seeds(a.seed, a.seeds)
     inits = ["flat", "ordered"]
     n_sweeps = int(round(a.duration / decay_rate(base)))
     keys = [(i, j, m, s) for i in range(Ns.size) for j in range(xs.size)
@@ -242,6 +314,34 @@ def cmd_bistability(a: argparse.Namespace, base: Params) -> None:
     data = _stack(_parallel(jobs, a.jobs), (Ns.size, xs.size, 2, seeds.size))
     t = np.arange(data["S"].shape[-1]) * a.every
     _save(a.out, base, dict(inits=inits), N=Ns, x=xs, seeds=seeds, t=t, **data)
+
+
+def cmd_escape(a: argparse.Namespace, base: Params) -> None:
+    Ns, sig, seeds = np.array(a.N), np.array(a.sigma), _seeds(a.seed, a.seeds)
+    t_max = int(round(a.t_max / decay_rate(base)))
+    keys = [(i, j, s) for i in np.argsort(-Ns) for j in range(sig.size) for s in range(seeds.size)]
+    jobs = [delayed(_escape_one)(base.replace(N=int(Ns[i]), seed=int(seeds[s])), sig[j], t_max, a.every)
+            for i, j, s in keys]
+    res = _parallel(jobs, a.jobs)
+    rows = [None] * len(keys)
+    for (i, j, s), r in zip(keys, res):
+        rows[(i * sig.size + j) * seeds.size + s] = r
+    data = _stack(rows, (Ns.size, sig.size, seeds.size))
+    _save(a.out, base, dict(t_max_sweeps=t_max, every=a.every, sigma_spinodal=spinodal_sigma(base)),
+          N=Ns, sigma=sig, seeds=seeds, **data)
+
+
+def cmd_nucleation(a: argparse.Namespace, base: Params) -> None:
+    p = base.replace(N=a.N[0])
+    for seed in _seeds(a.seed, 64):
+        r = _nucleation_one(p.replace(seed=int(seed)), a.sigma[0], a.before, a.after,
+                            int(round(a.t_max / decay_rate(base))))
+        if r is not None:
+            break
+    else:
+        raise SystemExit("no escape in 64 seeds; raise --sigma or --t-max")
+    _save(a.out, p.replace(seed=int(seed)), dict(sigma=a.sigma[0], t_esc=int(r["t_esc"]),
+                                                  sigma_spinodal=spinodal_sigma(base)), d=r["d"], t=r["t"])
 
 
 def main() -> None:
@@ -256,6 +356,8 @@ def main() -> None:
         sp.add_argument("--mu", type=float, default=Params.mu)
         sp.add_argument("--theta", type=float, default=Params.theta)
         sp.add_argument("--beta", type=float, default=Params.beta)
+        sp.add_argument("--delta-dd", type=float, default=None,
+                        help="step after D–D contests (default: delta, i.e. coin flip; 0 = no gain)")
         sp.add_argument("--jobs", type=int, default=8, help="parallel workers (default 8)")
 
     sp = sub.add_parser("fss", help="finite-size scan over (N, x)")
@@ -279,12 +381,28 @@ def main() -> None:
     sp = sub.add_parser("bistability", help="flat vs perfect-hierarchy starts")
     common(sp, "data/bistability.npz", [50, 800], 8)
     sp.add_argument("--x", type=float, nargs="+", default=[1.0, 2.0, 3.0, 6.0])
+    sp.add_argument("--sigma", type=float, nargs="+", default=None, help="give sigma values instead of x")
     sp.add_argument("--duration", type=float, default=12.0, help="in memory times 1/kappa")
     sp.add_argument("--every", type=int, default=2)
 
+    sp = sub.add_parser("escape", help="escape times from the flat state (variant 1)")
+    common(sp, "data/v1_escape.npz", [25, 50, 100, 200, 400, 800, 1600], 32)
+    sp.add_argument("--sigma", type=float, nargs="+",
+                    default=[1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 2.0, 2.5, 3.0])
+    sp.add_argument("--t-max", type=float, default=300.0, help="in memory times 1/kappa")
+    sp.add_argument("--every", type=int, default=5)
+
+    sp = sub.add_parser("nucleation", help="one escape recorded every sweep (variant 1)")
+    common(sp, "data/v1_nucleation.npz", [200], 1)
+    sp.add_argument("--sigma", type=float, nargs=1, default=[1.25])
+    sp.add_argument("--before", type=int, default=400, help="sweeps kept before the escape")
+    sp.add_argument("--after", type=int, default=250, help="sweeps recorded after the escape")
+    sp.add_argument("--t-max", type=float, default=1000.0, help="in memory times 1/kappa")
+
     a = ap.parse_args()
-    base = Params(mu=a.mu, theta=a.theta, beta=a.beta, n_sweeps=0, snapshot_every=0)
-    {"fss": cmd_fss, "hysteresis": cmd_hysteresis, "bistability": cmd_bistability}[a.cmd](a, base)
+    base = Params(mu=a.mu, theta=a.theta, beta=a.beta, delta_dd=a.delta_dd, n_sweeps=0, snapshot_every=0)
+    {"fss": cmd_fss, "hysteresis": cmd_hysteresis, "bistability": cmd_bistability,
+     "escape": cmd_escape, "nucleation": cmd_nucleation}[a.cmd](a, base)
 
 
 if __name__ == "__main__":
