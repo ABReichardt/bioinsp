@@ -107,3 +107,16 @@ Backup slide (after the summary): the data collapse onto x = σκ/δ.
 
 ## Backup: data collapse
 - If asked how σ and μ combine: in units of the range 2δ/κ only σκ/δ is left, so every forgetting rate gives the same curve.
+- In practice we sweep x by turning σ at fixed μ = 0.01 and δ = 1 (σ = x·δ/κ). That is allowed because the full (μ, σ) grid collapsed; varying μ instead gives the same curves.
+
+## If asked: what are x and its parameters in real animals?
+- **δ, the step per contest:** strength of the winner–loser effect, i.e. how much one win raises the chance of winning the next contest (hormonal changes, confidence, bystanders updating their view).
+- **κ ≈ μ, forgetting:** how fast that effect fades. In real animals, hours to days; loser effects often last longer. 1/κ ≈ 100 sweeps ≈ the last 200 contests of each animal.
+- **σ, perception noise:** how badly animals judge each other's status: unreliable badges, size or posture, many individuals to track, newcomers.
+- **d_max = 2δ/κ:** how big a status difference the group can sustain, i.e. the effect of one win times how many wins are remembered.
+- **x = σκ/δ = 2σ/d_max:** can the animals read the status differences their memory builds up?
+- **The hidden factor is encounter rate.** κ is forgetting per sweep, not per day. If memory fades at rate λ per day and each animal has r contests per day, then κ = 2λ/r, so
+  **x ≈ 2 · (assessment error × forgetting rate) / (winner-effect strength × encounter rate).**
+- So a stable, peaceful hierarchy needs reliable status signals, long memory, strong winner effects and **frequent encounters**. Denser groups that meet more often should hold hierarchies better (cf. Bonabeau et al., where density mattered; don't claim more than "in the spirit of").
+- **In principle measurable:** δ and λ from winner/loser-effect experiments (e.g. the review by Hsu, Earley & Wolf 2006), r from observed contest rates, σ from how often the lower-ranked animal of a known pair escalates.
+- **θ in the variant:** the advantage an animal needs to perceive before it escalates, i.e. caution; higher fight costs mean a larger θ. Equality then persists only in cautious species with good perception (σ well below θ).

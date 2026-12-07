@@ -1,7 +1,7 @@
 # Python >= 3.11
 numpy>=1.26
 numba>=0.59
-scipy>=1.11        # only used by the tests (reference rank correlations)
+scipy>=1.11        # transition.py (root finding, normal CDF) and the tests
 matplotlib>=3.8
 pillow>=10         # gif fallback for animations (ffmpeg optional, for mp4)
 joblib>=1.3
