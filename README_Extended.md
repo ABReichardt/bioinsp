@@ -252,12 +252,13 @@ small perturbations but not to rare streaks of wins. The hierarchy branch exists
 | two starts | σ = 1: flat stays flat and the hierarchy stays ordered for 100/κ (bistable). σ = 1.25: flat groups escape one by one at random times. σ ≥ 1.5: all order within a few 1/κ | fig11 |
 | nucleation | a long quiet period, then one agent breaks away (as despot or victim) and the rest orders in ~1/κ. All 2151 runs in which an agent reached \|d\| ≥ θ went on to order (median 85 sweeps later) | fig14, fig12 d |
 | escape times | σ = 1.0: no escape in 300/κ for any N. σ = 1.2: 41–1760/κ. σ ≥ 1.6: ~1/κ. Survival is close to exponential (memoryless) deep below σ_sp, and nearly deterministic near it | fig12 a, b |
-| group size | the lifetime *falls* with N, roughly as 1/N at σ = 1.2 (1760/κ at N = 25, 41/κ at N = 1600): nucleation is by single agents, so a bigger group has more chances. A thermal first-order transition would do the opposite | fig12 c |
+| group size | the lifetime *falls* with N, roughly as 1/N at σ = 1.2 (1760/κ at N = 25, 41/κ at N = 1600): nucleation is by single agents, so a bigger group has more chances. In a mean-field system the whole group would have to tip together and the lifetime would grow with N; here escape behaves like local nucleation (as in a large finite-dimensional system) | fig12 c |
 | hysteresis | the down-ramp stays ordered down to σ = 0.5, and the up-ramp from flat jumps from S = 0 to 1. The loop area levels off at ≈ 0.4 for N = 50, 200, 800 (original model: 0.008 at 15/κ per step). The up-jump moves only from σ ≈ 2.0 to 1.25 over a 100× slower ramp | fig13 |
 
 **Conclusion:** with "no gain" dove–dove contests, the change is **discontinuous and history-dependent**,
-with a metastable egalitarian state that escapes by single-agent nucleation. Unlike a thermal
-first-order transition, the barrier does not grow with N; noise, not group size, sets the lifetime.
+with a metastable egalitarian state that escapes by single-agent nucleation. Although every agent
+interacts with every other, the barrier is that of one agent and does not grow with N (unlike the usual
+mean-field expectation); noise sets the per-agent rate and the lifetime falls roughly as 1/N.
 
 ## Validation results
 

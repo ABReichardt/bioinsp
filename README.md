@@ -65,8 +65,9 @@ The exact command lines (including the variant-1 flags) are in the
 - The egalitarian state is stable below the spinodal σ_sp = 1.65 (one-line stability calculation),
   so equal and hierarchical groups coexist under the same rules.
 - Equality ends by **nucleation**: one agent breaks away, then the whole group orders within about one memory time.
-- The equal state's lifetime explodes as noise drops and *falls* with group size (≈ 1/N), the
-  opposite of a thermal first-order transition.
+- The equal state's lifetime explodes as noise drops and *falls* with group size (≈ 1/N): although
+  everyone interacts with everyone, escape is a single-agent event, so a bigger group has more
+  chances. A mean-field picture, where the whole group has to tip together, would predict the opposite.
 - The hysteresis loop stays open (area ≈ 0.4 for every N); a hierarchy, once formed, never dissolves.
 
 ## Files

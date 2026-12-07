@@ -64,7 +64,7 @@ How can identical animals end up with a stable pecking order, and is the change 
 ## 14. How long does equality last?
 - Near σ_sp escape happens at an almost fixed time; deeper below it is random and memoryless.
 - The lifetime explodes as noise drops (no escape in 300 memory times at σ = 1).
-- Larger groups escape sooner, roughly as 1/N, because any agent can start the cascade: the opposite of a thermal first-order transition.
+- Larger groups escape sooner, roughly as 1/N, because any agent can start the cascade. Although everyone interacts with everyone, escape is a single-agent event, unlike the mean-field expectation that the whole group must tip together.
 
 ## 15. Same hysteresis test, opposite answer
 - Ramping up from flat, nothing happens until nucleation, then S jumps from 0 to 1; ramping down, the hierarchy never dissolves.
